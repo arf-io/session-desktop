@@ -33,7 +33,10 @@ describe('the pictures of our own face', () => {
     fs.rmSync(folder, { recursive: true, force: true });
   });
 
-  it('are the ones that the numbers in makeIcons.ts give', () => {
+  it('are the ones that the numbers in makeIcons.ts give', function compare() {
+    if (process.platform === 'win32') {
+      this.skip(); // a few small ones are rounded in another way there; they are made on Linux or a Mac
+    }
     expect(made).to.have.length(16);
     const different = made.filter(
       file =>
@@ -44,7 +47,7 @@ describe('the pictures of our own face', () => {
 
   it('are all of the size their name says', () => {
     const sized = made.flatMap(file => {
-      const size = /[_/](\d+)(?:x\d+)?\.png$/.exec(file);
+      const size = /[_/\\](\d+)(?:x\d+)?\.png$/.exec(file);
       return size ? [[file, Number(size[1])] as const] : [];
     });
     expect(sized).to.have.length(10);

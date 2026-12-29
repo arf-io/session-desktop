@@ -34,7 +34,9 @@ describe('files that were deleted', () => {
     removeDeleted(directories, path.join(folder, 'src'), path.join(folder, 'app'));
 
   it('leave the folder that is packed, and nothing else does', () => {
-    expect(remove(['images']).sort()).to.deep.equal(['images/old', 'images/old.png']);
+    expect(remove(['images']).sort()).to.deep.equal(
+      ['images/old', 'images/old.png'].map(path.normalize)
+    );
     expect(fs.readdirSync(path.join(folder, 'app/images'))).to.deep.equal(['kept.svg']);
     expect(fs.existsSync(path.join(folder, 'app/ts/compiled.js'))).to.equal(true);
     expect(fs.existsSync(path.join(folder, 'src/images/ours/new.png'))).to.equal(true);

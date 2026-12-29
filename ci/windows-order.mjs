@@ -20,11 +20,19 @@ const out = path.resolve(process.argv[5]);
 const session = path.join(process.env.APPDATA, 'Session');
 const better = path.join(process.env.APPDATA, 'session-but-better');
 
+/** Handed over encoded, so that no quote is lost on the way. An error in it is an error here. */
 const powershell = script =>
-  execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
-    encoding: 'utf8',
-    timeout: 60000,
-  }).trim();
+  execFileSync(
+    'powershell',
+    [
+      ...['-NoProfile', '-NonInteractive', '-Sta', '-EncodedCommand'],
+      Buffer.from(
+        `$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'\n${script}`,
+        'utf16le'
+      ).toString('base64'),
+    ],
+    { encoding: 'utf8', timeout: 60000 }
+  ).trim();
 
 async function until(what, seconds, look) {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await pause(500)) {
@@ -49,17 +57,72 @@ function picture(title) {
   }
 }
 
-/** Presses a button of a window of the system, by the word on it. */
-const press = name =>
-  until(`the button "${name}"`, 90, () => {
-    const answer = powershell(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-      $a=[System.Windows.Automation.AutomationElement]
-      $n=New-Object System.Windows.Automation.PropertyCondition($a::NameProperty,'${name}')
-      $t=New-Object System.Windows.Automation.PropertyCondition($a::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
-      $e=$a::RootElement.FindFirst('Descendants',(New-Object System.Windows.Automation.AndCondition($n,$t)))
-      if($e){$e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke();'pressed'}`);
-    return answer.includes('pressed');
+/** Presses a button of a window of the system, by the word on it, only in windows of OURS. What was seen there is told
+ * when there is no such button. */
+async function press(name) {
+  let seen = '';
+  await until(`the button "${name}"`, 90, () => {
+    try {
+      seen = powershell(PRESS.replace('NAME', name).replace('PROGRAM', ours));
+    } catch (e) {
+      seen = `${e.message}\n${e.stderr ?? ''}`;
+    }
+    return seen.startsWith('pressed');
+  }).catch(e => {
+    throw new Error(`${e.message}; seen: ${seen.slice(0, 3000)}`);
   });
+  console.log(`   pressed "${name}"`);
+}
+const PRESS = String.raw`
+Add-Type @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class Win {
+  delegate bool Each(IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, Each e, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr a, IntPtr b);
+  public static string Text(IntPtr w) { var s = new StringBuilder(512); GetWindowText(w, s, 512); return s.ToString().Replace("&", ""); }
+  public static string Class(IntPtr w) { var s = new StringBuilder(256); GetClassName(w, s, 256); return s.ToString(); }
+  public static List<IntPtr> Of(uint[] programs) {
+    var found = new List<IntPtr>();
+    EnumWindows((w, l) => { uint p; GetWindowThreadProcessId(w, out p); if (Array.IndexOf(programs, p) >= 0 && IsWindowVisible(w)) found.Add(w); return true; }, IntPtr.Zero);
+    return found;
+  }
+  public static List<IntPtr> In(IntPtr w) {
+    var found = new List<IntPtr>(); EnumChildWindows(w, (c, l) => { found.Add(c); return true; }, IntPtr.Zero); return found;
+  }
+}
+'@
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$told = @()
+$programs = [uint32[]]@(Get-Process | Where-Object { $_.Path -eq 'PROGRAM' } | ForEach-Object { $_.Id })
+foreach ($window in [Win]::Of($programs)) {
+  $told += "window '$([Win]::Text($window))' $([Win]::Class($window))"
+  foreach ($part in [Win]::In($window)) {
+    $told += "  part '$([Win]::Text($part))' $([Win]::Class($part))"
+    if ([Win]::Class($part) -eq 'Button' -and [Win]::Text($part) -eq 'NAME') {
+      [void][Win]::PostMessage($part, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+      'pressed'; exit
+    }
+  }
+  # a window that draws its buttons itself has them only for screen readers
+  if ([Win]::Class($window) -ne '#32770') { continue }
+  $all = [System.Windows.Automation.AutomationElement]::FromHandle($window).FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)
+  foreach ($one in $all) {
+    $told += "  read '$($one.Current.Name)' $($one.Current.ControlType.ProgrammaticName)"
+    $way = $null
+    if ($one.Current.Name -eq 'NAME' -and $one.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$way)) {
+      $way.Invoke(); 'pressed for screen readers'; exit
+    }
+  }
+}
+"$($programs.Count) processes"
+$told
+`;
 
 const start = (program, name) => {
   const log = fs.openSync(path.join(out, `${name}.log`), 'a');

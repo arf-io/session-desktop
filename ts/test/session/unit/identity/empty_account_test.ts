@@ -11,6 +11,7 @@ import {
   hasNoAccount,
   noteWhetherEmpty,
 } from '../../../../node/config/empty_account';
+import { resetAccountsModuleForTesting } from '../../../../node/config/profiles';
 import { loadWithStandIns } from '../../../test-utils/standIn';
 
 const NODE = path.join(__dirname, '..', '..', '..', '..', 'node');
@@ -21,6 +22,7 @@ describe('the mark of an account of ours that is still empty', () => {
 
   beforeEach(() => {
     folder = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-account-'));
+    resetAccountsModuleForTesting(folder);
     fs.mkdirSync(path.join(folder, 'sql'));
     fs.writeFileSync(path.join(folder, 'sql', 'db.sqlite'), 'made up');
   });

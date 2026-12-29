@@ -1,5 +1,6 @@
 import { EventEmitter } from 'events';
 import fs from 'fs';
+import path from 'path';
 
 import { expect } from 'chai';
 
@@ -67,7 +68,8 @@ describe('what the page must not miss', () => {
   });
 
   it('is how the program asks its page to end', () => {
-    const main = fs.readFileSync('ts/mains/main_node.ts', 'utf8');
+    const root = path.resolve(__dirname, '../../../../../..'); // from app/, where the tests are run
+    const main = fs.readFileSync(path.join(root, 'ts/mains/main_node.ts'), 'utf8');
     expect(main).to.not.include("send('get-ready-for-shutdown')");
     expect(main).to.include("tellMainPage?.('get-ready-for-shutdown')");
     // before the page is loaded, or its first "dom-ready" could be missed

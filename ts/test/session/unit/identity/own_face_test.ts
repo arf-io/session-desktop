@@ -107,7 +107,7 @@ describe('our own face', () => {
     const pngs = filesBelow(path.join('build', 'icons'));
     expect(pngs).to.have.length(8);
     pngs.forEach(file => {
-      const [, width, height] = /\/(\d+)x(\d+)\.png$/.exec(file) ?? [];
+      const [, width, height] = /[/\\](\d+)x(\d+)\.png$/.exec(file) ?? [];
       expect(sizeOfPng(read(file)), file).to.deep.equal([Number(width), Number(height)]);
     });
     expect(sizeOfPng(read('images/brand/icon_16.png'))).to.deep.equal([16, 16]);

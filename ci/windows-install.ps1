@@ -17,7 +17,14 @@ function Remove($entry) {
   # _?= keeps the uninstaller in its place, so that one can wait for it
   Start-Process $file -ArgumentList '/S', "_?=$folder" -Wait
 }
-if (-not ((Test-Path $session) -and (Test-Path $better))) { throw 'the folders with messages are not there' }
+# made-up files where windows-order.mjs has not come so far: what the installers do to them is seen all the same
+foreach ($file in $session, $better) {
+  if (-not (Test-Path $file)) {
+    Write-Output "a stand-in for $file"
+    New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
+    Set-Content $file 'made up'
+  }
+}
 $hash = (Get-FileHash $session).Hash
 Start-Process $Old -ArgumentList '/S' -Wait
 Write-Output "old edition installed: $((Installed).DisplayName -join ' | ')"

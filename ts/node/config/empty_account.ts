@@ -19,6 +19,10 @@ export const ACCOUNT_ITEMS: ReadonlyArray<string> = ['identityKey', 'mnemonic', 
 /** Never throws, never writes. In doubt there is an account. */
 export function hasNoAccount(folder: string): boolean {
   try {
+    const itself = fs.statSync(folder, { throwIfNoEntry: false });
+    if (itself && !itself.isDirectory()) {
+      return false; // Windows says of a file in the place of the folder that nothing is in it
+    }
     if (!fs.lstatSync(path.join(folder, 'sql', 'db.sqlite'), { throwIfNoEntry: false })) {
       return true;
     }

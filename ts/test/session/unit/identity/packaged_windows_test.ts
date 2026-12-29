@@ -148,7 +148,10 @@ describe('the check that every window is in the finished packages', () => {
     expect(() => check.checkPackages(['two.AppImage'], [], options)).to.not.throw();
   });
 
-  it('takes the name from a package with a gap', async () => {
+  it('takes the name from a package with a gap', async function gap() {
+    if (process.platform === 'win32') {
+      this.skip(); // Windows starts no AppImage
+    }
     // a package that has no program in it, which every system can open
     const made = path.join(folder, 'made.AppImage');
     fs.writeFileSync(made, '#!/bin/sh\nexit 0\n', { mode: 0o755 });

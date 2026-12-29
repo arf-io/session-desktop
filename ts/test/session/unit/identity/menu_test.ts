@@ -1,4 +1,5 @@
 import fs from 'fs';
+import path from 'path';
 
 import { expect } from 'chai';
 
@@ -39,6 +40,9 @@ describe('the menu', () => {
   });
 
   it('does not say it at the tray either', () => {
-    expect(fs.readFileSync('ts/node/tray_icon.ts', 'utf8')).to.not.include("tr('quit')");
+    const root = path.resolve(__dirname, '../../../../../..'); // from app/, where the tests are run
+    expect(fs.readFileSync(path.join(root, 'ts/node/tray_icon.ts'), 'utf8')).to.not.include(
+      "tr('quit')"
+    );
   });
 });

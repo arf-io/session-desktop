@@ -79,6 +79,12 @@ for a in "$@"; do [ "$a" = ${ASK_ABOUT_SANDBOX_ARG} ] && exit ${answer}; done; e
   }
 
   describe('launcher', () => {
+    before(function onlyLinux() {
+      if (process.platform === 'win32') {
+        this.skip(); // a script of the packages for Linux
+      }
+    });
+
     it('keeps the sandbox where the system allows it, and adds nothing', () => {
       const { starts, status } = launch({ allowed: true, args: ['--profile=a b', 'x'] });
       expect(starts).to.deep.equal(['[--profile=a b][x]']);
@@ -233,7 +239,9 @@ for a in "$@"; do [ "$a" = ${ASK_ABOUT_SANDBOX_ARG} ] && exit ${answer}; done; e
         'a/older.dylib': nativeFile(10, 15, 0x24),
       });
       expect(told).to.contain('macOS 13.0.0');
-      expect(told).to.contain('a/new.node (27.2)').and.contain('a/little-newer.dylib (13.3)');
+      expect(told)
+        .to.contain(path.normalize('a/new.node (27.2)'))
+        .and.contain(path.normalize('a/little-newer.dylib (13.3)'));
       expect(told).to.not.contain('same').and.not.contain('older');
     });
 
