@@ -8,6 +8,7 @@ import path from 'path';
 import { DATA_FOLDER } from '../../shared/identity';
 import type { CopiedDatabase } from '../copied_database';
 import { hasNoAccount } from './empty_account';
+import { KEY_SETTINGS } from '../database_key';
 import { checkDataFolder, KNOWN_SETTINGS } from './folder_check';
 import {
   addAccount,
@@ -76,8 +77,6 @@ const DATABASE = path.join('sql', 'db.sqlite');
 const DATABASE_FILES = [DATABASE, `${DATABASE}-wal`, `${DATABASE}-journal`];
 const ATTACHMENTS = 'attachments.noindex';
 const PLAIN_KEY = /^[0-9a-f]{64}$/i;
-/** Where a key may stand in the settings. Only one that was proven gets into the copy. */
-const KEY_SETTINGS = ['key', 'encryptedKey', 'encryptedKeyBackend'];
 /** For the opening of the copy and the first start with it */
 const SPARE_ROOM = 64 * 1024 * 1024;
 
@@ -252,6 +251,7 @@ async function copyOne(folder: string, half: string, helpers: CopyHelpers): Prom
 
   // The database first, so that nobody waits for the attachments and then hears that it was for nothing
   await copyFiles(before.files.filter(({ name }) => DATABASE_FILES.includes(name)));
+  // without what belongs to a key or to its lock: only a key that was proven gets into the copy
   const kept = Object.fromEntries(
     Object.entries(settings).filter(
       ([name]) => KNOWN_SETTINGS.has(name) && !KEY_SETTINGS.includes(name)

@@ -331,17 +331,21 @@ describe('folder_check', () => {
             used.add(match[1]);
           }
           if (/database_key\.(js|ts)$/.test(entry.name)) {
-            for (const match of text.matchAll(
-              /const (?:\w+_KEY|SEALED_BACKEND) = ['"](\w+)['"]/g
-            )) {
-              used.add(match[1]);
+            // by what is stored, not by how it is called: a name was overlooked that way once
+            for (const [, name] of text.matchAll(/config\.(?:get|set)\(([A-Z_]+)/g)) {
+              const value = text.match(new RegExp(`const ${name} = ['"](\\w+)['"]`));
+              expect(value, name).to.not.equal(null);
+              used.add(value![1]);
             }
           }
         }
       });
     };
     walk(root);
-    expect([...used]).to.include.members(['dbHasPassword', 'key', 'encryptedKey', 'autoUpdate']);
+    expect([...used]).to.include.members([
+      ...['dbHasPassword', 'key', 'encryptedKey', 'encryptedKeyBackend', 'keyLockProbe'],
+      'autoUpdate',
+    ]);
     expect([...used].filter(name => !KNOWN_SETTINGS.has(name))).to.deep.eq([]);
   });
 });

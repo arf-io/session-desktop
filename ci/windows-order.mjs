@@ -300,6 +300,10 @@ async function main() {
   start(ours, 'ours');
   await showMessage(id);
   await end();
+  // what the copying left, because Electron still had files open in it
+  if (fs.existsSync(`${better}-copying`)) {
+    throw new Error('a half copy is still there after the next start');
+  }
   console.log('6. ours once more: the message is still there');
 
   // from the start on that finds the lock of an earlier one, the key is kept only locked. That lock is written late, so it gets time

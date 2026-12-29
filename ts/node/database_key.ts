@@ -44,6 +44,17 @@ const SEALED_BACKEND = 'encryptedKeyBackend';
 const LOCK_PROBE = 'keyLockProbe';
 const PROBE_TEXT = 'nothing secret, only to see whether the lock lasts';
 
+/**
+ * Every setting that this file stores. The check of the folder has to know them all: at a name that it
+ * does not know, the program refuses its own folder at the next start.
+ */
+export const KEY_SETTINGS: ReadonlyArray<string> = [
+  PLAIN_KEY,
+  SEALED_KEY,
+  SEALED_BACKEND,
+  LOCK_PROBE,
+];
+
 const KEY_BYTES = 32;
 const VALID_KEY = /^[0-9a-f]{64}$/i;
 

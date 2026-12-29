@@ -1,5 +1,9 @@
 import { expect } from 'chai';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
+import { checkDataFolder } from '../../../../node/config/folder_check';
 import {
   createDatabaseKey,
   DatabaseKeyMissingError,
@@ -173,6 +177,24 @@ describe('database key', () => {
       const key = createDatabaseKey(later);
       expect(config.values.key).to.equal(undefined);
       expect(startWith('kept')).to.equal(key);
+    });
+
+    /** Seen on Windows, 29 December 2026: "saved by a program that is newer", said of our own folder. */
+    it('our own folder is accepted at every later start', () => {
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'later-start-'));
+      try {
+        fs.mkdirSync(path.join(folder, 'sql'));
+        fs.writeFileSync(path.join(folder, 'sql', 'db.sqlite'), 'made up');
+        ['first', 'kept', 'kept', 'kept'].forEach((lock, i) => {
+          startWith(lock, i > 0);
+          fs.writeFileSync(path.join(folder, 'config.json'), JSON.stringify(config.values));
+          const verdict = checkDataFolder(folder, { mode: 'own', version: '1.19.2-better.1' });
+          expect(verdict, `after start ${i + 1}`).to.include({ ok: true });
+        });
+        expect(config.values.key).to.equal(undefined);
+      } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
     });
 
     it('what is stored to try the lock holds nothing of the key', () => {

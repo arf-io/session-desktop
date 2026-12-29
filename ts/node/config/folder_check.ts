@@ -3,6 +3,8 @@ import path from 'path';
 
 import { gt, valid } from 'semver';
 
+import { KEY_SETTINGS } from '../database_key';
+
 /**
  * Looks at a data folder before anything of this program touches it, and says whether it may be
  * opened. It only reads. It must run before `app.setPath('userData')`, the single instance lock, the
@@ -62,9 +64,7 @@ export const WRITTEN_BY_FILE = 'written-by.json';
  * code starts to use a name that is missing here.
  */
 export const KNOWN_SETTINGS: ReadonlySet<string> = new Set([
-  'key',
-  'encryptedKey',
-  'encryptedKeyBackend',
+  ...KEY_SETTINGS,
   'dbHasPassword',
   'autoUpdate',
   'callMediaPermissions',
