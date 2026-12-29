@@ -1,0 +1,10 @@
+{
+  "ts/localization": {
+    "url": "https://github.com/session-foundation/session-localization.git",
+    "commit": "eec4ed76c021fec0a03300bfed75878f4826dc2c"
+  },
+  "dynamic_assets": {
+    "url": "https://github.com/session-foundation/session-desktop-dynamic-assets.git",
+    "commit": "a4d8cc072c2877e1d65dd85c4c430a3428ae6dba"
+  }
+}

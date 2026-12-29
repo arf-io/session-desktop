@@ -1,0 +1,114 @@
+import { useSelector } from 'react-redux';
+import styled from 'styled-components';
+import { getLeftPaneConversationIdsCount } from '../state/selectors/conversations';
+import { isSignWithRecoveryPhrase } from '../util/storage';
+import { Flex } from './basic/Flex';
+import { Spacer2XL, SpacerXS } from './basic/Text';
+import { Localizer } from './basic/Localizer';
+import { useShowOnboardingAccountJustCreated } from '../state/selectors/settings';
+import { tr } from '../localization/localeTools';
+import { APP_NAME } from '../shared/identity';
+import { SessionIcon } from './icon';
+
+const StyledPlaceholder = styled(Flex)`
+  background-color: var(--background-secondary-color);
+  height: 100%;
+`;
+
+const StyledAppName = styled.div`
+  margin-top: 10px;
+  color: var(--text-primary-color);
+  font-size: 28px;
+  font-weight: 700;
+`;
+
+const StyledPartyPopper = styled.img`
+  height: 180px;
+  margin: 0 auto;
+  -webkit-user-drag: none;
+`;
+
+const StyledP = styled.p`
+  margin: 0;
+  padding: 0;
+  text-align: center;
+`;
+
+const StyledHeading = styled(StyledP)`
+  margin: 0 0 var(--margins-md);
+  line-height: 1;
+  font-size: 48px;
+  font-weight: 700;
+`;
+
+const StyledSessionWelcome = styled(StyledP)<{ color: string }>`
+  line-height: 1;
+  color: ${props => props.color};
+  font-size: 32px;
+`;
+
+const StyledHR = styled.hr`
+  color: var(--text-secondary-color);
+  opacity: 0.5;
+  width: 300px;
+  border-width: 1px;
+  margin: 40px 0 var(--margins-lg);
+`;
+
+const StyledNoConversations = styled(StyledP)`
+  font-size: 24px;
+  font-weight: 700;
+`;
+
+export const EmptyMessageView = () => {
+  const conversationCount = useSelector(getLeftPaneConversationIdsCount);
+  const isSignInWithRecoveryPhrase = isSignWithRecoveryPhrase();
+
+  const showOnboardingAccountJustCreated = useShowOnboardingAccountJustCreated();
+  const newAccountCreated = !isSignInWithRecoveryPhrase && showOnboardingAccountJustCreated;
+
+  return (
+    <StyledPlaceholder
+      $container={true}
+      width={'100%'}
+      className="content"
+      $flexDirection="column"
+      $justifyContent="center"
+      $alignItems="center"
+      data-testid={newAccountCreated ? 'empty-msg-view-account-created' : 'empty-msg-view-welcome'}
+    >
+      {newAccountCreated ? (
+        <>
+          <StyledPartyPopper src="images/party-popper.svg" alt="party popper emoji" />
+          <Spacer2XL />
+          <StyledHeading>{tr('onboardingAccountCreated')}</StyledHeading>
+          <StyledSessionWelcome color={'var(--renderer-span-primary-color)'}>
+            <Localizer token="onboardingBubbleWelcomeToSession" emoji={'👋'} />
+          </StyledSessionWelcome>
+        </>
+      ) : (
+        <Flex
+          $container={true}
+          className="content"
+          $flexDirection="column"
+          $justifyContent="center"
+          $alignItems="center"
+          $margin="0 auto"
+        >
+          <SessionIcon iconType="brand" iconSize={180} iconColor="var(--text-primary-color)" />
+          <StyledAppName>{APP_NAME}</StyledAppName>
+        </Flex>
+      )}
+      {!conversationCount ? (
+        <>
+          <StyledHR />
+          <StyledNoConversations data-testid="empty-conversation">
+            {tr('conversationsNone')}
+          </StyledNoConversations>
+          <SpacerXS />
+          <StyledP style={{ width: '360px' }}>{tr('onboardingHitThePlusButton')}</StyledP>
+        </>
+      ) : null}
+    </StyledPlaceholder>
+  );
+};

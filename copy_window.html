@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'"
+    />
+    <title>Session, but Better</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font:
+          15px/1.45 system-ui,
+          sans-serif;
+        margin: 24px;
+      }
+      h1 {
+        font-size: 17px;
+        margin: 0 0 8px;
+      }
+      progress,
+      input {
+        box-sizing: border-box;
+        width: 100%;
+      }
+      input {
+        font: inherit;
+        padding: 8px;
+      }
+      .buttons {
+        display: flex;
+        gap: 8px;
+        justify-content: flex-end;
+        margin-top: 14px;
+      }
+      button {
+        font: inherit;
+        padding: 6px 16px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">Copying</h1>
+    <p id="text" role="status"></p>
+    <progress id="progress" max="1" value="0" aria-labelledby="title"></progress>
+    <form id="form" hidden>
+      <input id="password" type="password" autocomplete="off" aria-label="App password" />
+      <div class="buttons">
+        <button id="skip" type="button">Do not copy this account</button>
+        <button type="submit">Open</button>
+      </div>
+    </form>
+  </body>
+</html>

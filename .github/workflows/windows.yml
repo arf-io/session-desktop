@@ -1,0 +1,72 @@
+# The package for Windows, and the real programs one after the other on a real Windows. The forge has no
+# Windows, so it runs on GitHub, from the checkpoint of main. It makes no release and has no right to write. Everybody
+# can read what it prints and keeps: accounts are made up, and keys are blackened.
+name: Windows
+on:
+  push:
+    branches: ['check/**']
+permissions:
+  contents: read
+concurrency:
+  group: windows
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - run: git config --global core.autocrlf false
+      - run: git config --global core.eol lf
+      - uses: microsoft/setup-msbuild@v2
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+      - run: node ci/submodules.mjs
+      - uses: ./actions/setup
+        with:
+          cache_suffix: windows_x64
+      - run: pnpm run build
+      - name: Package
+        id: package
+        shell: bash
+        run: |
+          pnpm build-release --win --x64
+          node ci/update-file.mjs release/*.exe > release/better.yml
+          sha256sum release/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            release/*.exe
+            release/better.yml
+      - name: The published programs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/real" && cd "$RUNNER_TEMP/real"
+          gh release download v1.19.2 -R session-foundation/session-desktop -p '*win-x64*.exe' -O official.exe
+          gh release download v1.18.5-better.1 -R arf-io/session-desktop -p '*win-x64*.exe' -O old.exe
+          cp "$GITHUB_WORKSPACE"/release/*.exe ours.exe
+          for each in ours official old; do
+            7z x -y -bso0 -o"$each.parts" "$each.exe"
+            7z x -y -bso0 -o"$each" "$each.parts/\$PLUGINSDIR/app-64.7z"
+            ls "$each"/*.exe
+          done
+      - name: The real order, with a made-up account and no network
+        id: order
+        shell: bash
+        run: |
+          real="$RUNNER_TEMP/real"
+          node ci/windows-order.mjs "$real/ours/Session, but Better.exe" "$real/official/Session.exe" "$real/old/Session.exe" release/seen
+      - name: The real installers
+        if: ${{ !cancelled() && steps.order.outcome != 'skipped' }}
+        shell: pwsh
+        run: ci/windows-install.ps1 -Ours "$env:RUNNER_TEMP/real/ours.exe" -Old "$env:RUNNER_TEMP/real/old.exe"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: seen
+          path: release/seen
+          if-no-files-found: ignore
+      - name: The tests, on Windows
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: pnpm run test-hoisted

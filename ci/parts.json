@@ -1,0 +1,70 @@
+{
+  "ours": {
+    "about": "What this edition adds: its own folder and name, the accounts, the copy, calls and screen sharing",
+    "tests": [
+      "ts/test/components/",
+      "ts/test/session/unit/accounts/",
+      "ts/test/session/unit/attachments/",
+      "ts/test/session/unit/backup/",
+      "ts/test/session/unit/calling/",
+      "ts/test/session/unit/config/",
+      "ts/test/session/unit/database_key/",
+      "ts/test/session/unit/identity/",
+      "ts/test/session/unit/power/",
+      "ts/test/session/unit/updater/",
+      "ts/test/session/unit/versions/"
+    ],
+    "reads": [
+      "ts/",
+      "build/",
+      "images/",
+      "fonts/",
+      "stylesheets/",
+      "docs/",
+      "*.html",
+      "*.js",
+      "package.json"
+    ]
+  },
+  "network": {
+    "about": "Session's tests of onion requests, storage servers, polling, communities and sending",
+    "tests": [
+      "ts/test/session/unit/onion/",
+      "ts/test/session/unit/receiver/",
+      "ts/test/session/unit/sending/",
+      "ts/test/session/unit/snode_api/",
+      "ts/test/session/unit/sogsv3/",
+      "ts/test/session/unit/swarm_polling/"
+    ],
+    "reads": ["ts/", "protos/", "package.json"]
+  },
+  "messages": {
+    "about": "Session's tests of messages, conversations, cryptography and everything else",
+    "tests": [
+      "ts/test/data/",
+      "ts/test/session/unit/components/",
+      "ts/test/session/unit/crypto/",
+      "ts/test/session/unit/decrypted_attachments/",
+      "ts/test/session/unit/disappearing_messages/",
+      "ts/test/session/unit/leftpane/",
+      "ts/test/session/unit/libsession_util/",
+      "ts/test/session/unit/libsession_wrapper/",
+      "ts/test/session/unit/messages/",
+      "ts/test/session/unit/models/",
+      "ts/test/session/unit/onboarding/",
+      "ts/test/session/unit/privacy/",
+      "ts/test/session/unit/pro/",
+      "ts/test/session/unit/reactions/",
+      "ts/test/session/unit/selectors/",
+      "ts/test/session/unit/staged_attachments/",
+      "ts/test/session/unit/types/",
+      "ts/test/session/unit/unsupported_messages/",
+      "ts/test/session/unit/url/",
+      "ts/test/session/unit/utils/",
+      "ts/test/test-electron/",
+      "ts/test/types/",
+      "ts/test/util/"
+    ],
+    "reads": ["ts/", "protos/", "package.json"]
+  }
+}

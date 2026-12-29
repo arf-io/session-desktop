@@ -1,0 +1,444 @@
+import { toPairs } from 'lodash';
+import { createRoot } from 'react-dom/client';
+import nativeEmojiData from '@emoji-mart/data';
+import { ipcRenderer } from 'electron';
+import { isMacOS } from '../OS';
+import { SessionInboxView } from '../components/SessionInboxView';
+import { SessionRegistrationView } from '../components/registration/SessionRegistrationView';
+import { Data } from '../data/data';
+import { OpenGroupData } from '../data/opengroups';
+import { SettingsKey } from '../data/settings-key';
+import { MessageModel } from '../models/message';
+import { loadKnownBlindedKeys } from '../session/apis/open_group_api/sogsv3/knownBlindedkeys';
+import { ConvoHub } from '../session/conversations';
+import { DisappearingMessages } from '../session/disappearing_messages';
+import { AttachmentDownloads, ToastUtils } from '../session/utils';
+import { runners } from '../session/utils/job_runners/JobRunner';
+import { LibSessionUtil } from '../session/utils/libsession/libsession_utils';
+import { switchPrimaryColorTo } from '../themes/switchPrimaryColor';
+import { switchThemeTo } from '../themes/switchTheme';
+import { BlockedNumberController } from '../util';
+import { initialiseEmojiData } from '../util/emoji';
+import { startReportingAccountIdentity } from '../util/accounts';
+import { Notifications } from '../util/notifications';
+import { Registration } from '../util/registration';
+import { Storage, isSignInByLinking } from '../util/storage';
+import { getOppositeTheme, isThemeMismatched } from '../util/theme';
+import { getCrowdinLocale } from '../util/i18n/shared';
+import { rtlLocales } from '../localization';
+import { SessionEventEmitter } from '../shared/event_emitter';
+import { doAppStartUp } from '../state/startup';
+import { getSodiumRenderer } from '../session/crypto';
+import { ProRevocationCache } from '../session/revocation_list/pro_revocation_list';
+
+// Globally disable drag and drop
+document.body.addEventListener(
+  'dragover',
+  e => {
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  false
+);
+document.body.addEventListener(
+  'drop',
+  e => {
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  false
+);
+
+// We add this to window here because the default Node context is erased at the end
+//   of preload.js processing
+window.setImmediate = window.nodeSetImmediate;
+
+window.log.info('background page reloaded');
+
+window.log.info('environment:', window.getEnvironment());
+
+let newVersion = false;
+
+window.document.title = window.getTitle();
+
+const WhisperEvents = new SessionEventEmitter();
+window.Whisper = window.Whisper || {};
+window.Whisper.events = WhisperEvents;
+window.log.info('Storage fetch');
+
+void Storage.fetch();
+
+// using __unused as lodash is imported using _
+ipcRenderer.on('native-theme-update', (__unused, shouldUseDarkColors) => {
+  const shouldFollowSystemTheme = window.getSettingValue(SettingsKey.hasFollowSystemThemeEnabled);
+
+  if (shouldFollowSystemTheme) {
+    const theme = window.getSettingValue(SettingsKey.settingsTheme);
+    if (isThemeMismatched(theme, shouldUseDarkColors)) {
+      const newTheme = getOppositeTheme(theme);
+      void switchThemeTo({
+        theme: newTheme,
+        mainWindow: true,
+        usePrimaryColor: true,
+        dispatch: window?.inboxStore?.dispatch,
+      });
+    }
+  }
+});
+
+async function startJobRunners() {
+  // start the job runners
+  const pairs = toPairs(runners);
+  for (let index = 0; index < pairs.length; index++) {
+    const runner = pairs[index][1];
+    // eslint-disable-next-line no-await-in-loop
+    await runner.loadJobsFromDb();
+    runner.startProcessing();
+  }
+}
+
+// We need this 'first' check because we don't want to start the app up any other time
+//   than the first time. And storage.fetch() will cause onready() to fire.
+let first = true;
+// eslint-disable-next-line @typescript-eslint/no-misused-promises
+Storage.onready(async () => {
+  if (!first) {
+    return;
+  }
+  first = false;
+
+  // Update zoom
+  window.updateZoomFactor();
+
+  // These make key operations available to IPC handlers created in preload.js
+  window.Events = {
+    getPrimaryColorSetting: () => Storage.get('primary-color-setting', 'green'),
+    setPrimaryColorSetting: async (value: any) => {
+      await Storage.put('primary-color-setting', value);
+    },
+    getHideMenuBar: () => Storage.get('hide-menu-bar'),
+    setHideMenuBar: async (value: boolean) => {
+      await Storage.put('hide-menu-bar', value);
+      window.setAutoHideMenuBar(false);
+      window.setMenuBarVisibility(!value);
+    },
+
+    getSpellCheck: () => Storage.get('spell-check', true),
+    setSpellCheck: async (value: boolean) => {
+      await Storage.put('spell-check', value);
+    },
+
+    shutdown: async () => {
+      // Stop background processing
+      AttachmentDownloads.stop();
+      // Stop processing incoming messages
+      // TODO stop polling opengroup v2 and swarm nodes
+
+      // Shut down the data interface cleanly
+      await Data.shutdown();
+    },
+  };
+
+  const currentVersion = window.getVersion();
+  const lastVersion = Storage.get('version');
+  newVersion = !lastVersion || currentVersion !== lastVersion;
+  await Storage.put('version', currentVersion);
+  // make sure to load this
+  await getSodiumRenderer();
+
+  if (newVersion) {
+    window.log.info(`[updater] New version detected: ${currentVersion}; previous: ${lastVersion}`);
+    await Data.cleanupOrphanedAttachments();
+  }
+
+  try {
+    if (Registration.isDone()) {
+      try {
+        await LibSessionUtil.initializeLibSessionUtilWrappers();
+        window.log.info('LibSessionUtil.initializeLibSessionUtilWrappers init OK');
+      } catch (e) {
+        window.log.warn('LibSessionUtil.initializeLibSessionUtilWrappers failed with', e.message);
+        // I don't think there is anything we can do if this happens
+        throw e;
+      }
+    }
+    await initialiseEmojiData(nativeEmojiData);
+    await AttachmentDownloads.initAttachmentPaths();
+
+    await BlockedNumberController.load();
+    await Promise.all([
+      ConvoHub.use().load(),
+      OpenGroupData.opengroupRoomsLoad(),
+      loadKnownBlindedKeys(),
+      ProRevocationCache.loadFromDbIfNeeded(),
+    ]);
+    await startJobRunners();
+  } catch (error) {
+    window.log.error(
+      'main_renderer: ConversationController failed to load:',
+      error && error.stack ? error.stack : error
+    );
+  } finally {
+    void start();
+  }
+});
+
+async function manageExpiringData() {
+  await Data.cleanSeenMessages();
+  await Data.cleanLastHashes();
+  // eslint-disable-next-line @typescript-eslint/no-misused-promises
+  setTimeout(manageExpiringData, 1000 * 60 * 60);
+}
+
+async function start() {
+  void manageExpiringData();
+  window.dispatchEvent(new Event('storage_ready'));
+
+  window.log.info('Cleanup: starting...');
+
+  const results = await Promise.all([Data.getOutgoingWithoutExpiresAt()]);
+
+  const idsToCleanUp: Array<string> = [];
+
+  results.forEach(collection =>
+    collection.forEach((message: MessageModel) => {
+      const sentAt = message.get('sent_at');
+
+      if (message.hasErrors()) {
+        return;
+      }
+
+      window.log.info(`Cleanup: Deleting unsent message ${sentAt}`);
+      idsToCleanUp.push(message.id);
+    })
+  );
+
+  window.log.info(`Cleanup: Found ${idsToCleanUp.length} messages for cleanup`);
+
+  if (idsToCleanUp.length) {
+    await Data.removeMessagesByIds(idsToCleanUp);
+  }
+  window.log.info('Cleanup: complete');
+
+  window.log.info('listening for registration events');
+  WhisperEvents.on('registration_done', () => {
+    window.log.info('[onboarding] handling registration event');
+    void connect();
+  });
+
+  function switchBodyToRtlIfNeeded() {
+    const loc = getCrowdinLocale();
+    if (rtlLocales.includes(loc) && !document.getElementById('body')?.classList.contains('rtl')) {
+      document.getElementById('body')?.classList.add('rtl');
+    }
+  }
+
+  async function openInbox() {
+    switchBodyToRtlIfNeeded();
+    const hideMenuBar = Storage.get('hide-menu-bar', true) as boolean;
+    window.setAutoHideMenuBar(hideMenuBar);
+    window.setMenuBarVisibility(!hideMenuBar);
+    await ConvoHub.use().loadPromise();
+    const container = document.getElementById('root');
+    const root = createRoot(container!);
+    await doAppStartUp();
+    if (!window.inboxStore) {
+      throw new Error('window.inboxStore is not defined in openInbox');
+    }
+    // let the account switcher label this account with its real name and Account ID
+    startReportingAccountIdentity();
+    root.render(<SessionInboxView />);
+  }
+
+  function showRegistrationView() {
+    const container = document.getElementById('root');
+    const root = createRoot(container!);
+    root.render(<SessionRegistrationView />);
+    switchBodyToRtlIfNeeded();
+  }
+
+  DisappearingMessages.initExpiringMessageListener();
+
+  if (Registration.isDone() && !isSignInByLinking()) {
+    await connect();
+    await openInbox();
+  } else {
+    const primaryColor = window.Events.getPrimaryColorSetting();
+    await switchPrimaryColorTo(primaryColor);
+    showRegistrationView();
+  }
+
+  window.addEventListener('focus', () => {
+    Notifications.clear();
+  });
+  window.addEventListener('unload', () => {
+    Notifications.fastClear();
+  });
+
+  // Set user's launch count.
+  const prevLaunchCount = window.getSettingValue('launch-count');
+
+  const launchCount = !prevLaunchCount ? 1 : prevLaunchCount + 1;
+
+  window.toggleMenuBar = () => {
+    const current = window.getSettingValue('hide-menu-bar');
+    if (current === undefined) {
+      window.Events.setHideMenuBar(false);
+      return;
+    }
+
+    window.Events.setHideMenuBar(!current);
+  };
+
+  window.toggleSpellCheck = () => {
+    const currentValue = window.getSettingValue('spell-check');
+    // if undefined, it means 'default' so true. but we have to toggle it, so false
+    // if not undefined, we take the opposite
+    const newValue = currentValue !== undefined ? !currentValue : false;
+    window.Events.setSpellCheck(newValue);
+    ToastUtils.pushRestartNeeded();
+  };
+
+  window.toggleMediaPermissions = async () => {
+    const value = window.getMediaPermissions();
+    if (value === true) {
+      const valueCallPermissions = window.getCallMediaPermissions();
+      if (valueCallPermissions) {
+        window.log.info('toggleMediaPermissions : forcing callPermissions to false');
+
+        await window.toggleCallMediaPermissionsTo(false);
+      }
+    }
+
+    if (value === false && isMacOS()) {
+      window.askForMediaAccess();
+    }
+    window.setMediaPermissions(!value);
+  };
+
+  window.toggleCallMediaPermissionsTo = async enabled => {
+    const previousValue = window.getCallMediaPermissions();
+    if (previousValue === enabled) {
+      return;
+    }
+    if (previousValue === false) {
+      // value was false and we toggle it so we turn it on
+      if (isMacOS()) {
+        window.askForMediaAccess();
+      }
+      window.log.info('toggleCallMediaPermissionsTo : forcing audio/video to true');
+      // turning ON "call permissions" forces turning on "audio/video permissions"
+      window.setMediaPermissions(true);
+    }
+    window.setCallMediaPermissions(enabled);
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-misused-promises
+  window.openFromNotification = async (conversationKey?: string) => {
+    window.showWindow();
+    if (conversationKey) {
+      // do not put the messageId here so the conversation is loaded on the last unread instead
+      await window.openConversationWithMessages({
+        conversationKey,
+        messageId: null,
+      });
+    } else {
+      await openInbox();
+    }
+  };
+  await window.setSettingValue('launch-count', launchCount);
+
+  // On first launch
+  if (launchCount === 1) {
+    // Initialise default settings
+    await window.setSettingValue('hide-menu-bar', true);
+    await window.setSettingValue(SettingsKey.settingsLinkPreview, false);
+  }
+
+  WhisperEvents.on('openInbox', () => {
+    void openInbox();
+  });
+}
+
+let disconnectTimer: NodeJS.Timeout | null = null;
+
+function onOffline() {
+  window.log.info('offline');
+
+  window.removeEventListener('offline', onOffline);
+  window.addEventListener('online', onOnline);
+
+  // We've received logs from Linux where we get an 'offline' event, then 30ms later
+  //   we get an online event. This waits a bit after getting an 'offline' event
+  //   before disconnecting the socket manually.
+  disconnectTimer = global.setTimeout(disconnect, 1000);
+}
+
+function onOnline() {
+  window.log.info('online');
+
+  window.removeEventListener('online', onOnline);
+  window.addEventListener('offline', onOffline);
+
+  if (disconnectTimer) {
+    window.log.warn('Already online. Had a blip in online/offline status.');
+    clearTimeout(disconnectTimer);
+    disconnectTimer = null;
+    return;
+  }
+  if (disconnectTimer) {
+    clearTimeout(disconnectTimer);
+    disconnectTimer = null;
+  }
+
+  void connect();
+}
+
+function disconnect() {
+  window.log.info('disconnect');
+
+  // Clear timer, since we're only called when the timer is expired
+  disconnectTimer = null;
+  AttachmentDownloads.stop();
+
+  window.isOnline = false;
+}
+
+let connectCount = 0;
+
+async function connect() {
+  window.log.info('connect');
+
+  // Bootstrap our online/offline detection, only the first time we connect
+  if (connectCount === 0 && navigator.onLine) {
+    window.addEventListener('offline', onOffline);
+  }
+  if (connectCount === 0 && !navigator.onLine) {
+    window.log.warn('Starting up offline; will connect when we have network access');
+    window.addEventListener('online', onOnline);
+    onEmpty(); // this ensures that the loading screen is dismissed
+    return;
+  }
+
+  if (!Registration.everDone()) {
+    return;
+  }
+
+  connectCount += 1;
+  Notifications.disable(); // avoid notification flood until empty
+  setTimeout(() => {
+    Notifications.enable();
+  }, 10 * 1000); // 10 sec
+
+  await AttachmentDownloads.start({
+    logger: window.log,
+  });
+
+  window.isOnline = true;
+}
+
+function onEmpty() {
+  window.readyForUpdates();
+
+  Notifications.enable();
+}

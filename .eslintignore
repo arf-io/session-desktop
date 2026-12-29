@@ -1,0 +1,43 @@
+build/**
+app/**
+dist/**
+release/
+mnemonic_languages/**
+
+# editor
+.vscode/**
+.vscrof/**
+
+# TypeScript generated files
+ts/**/*.js
+**/ts/**/*.js
+
+preload.js
+stylesheets/dist/
+compiled.d.ts
+.eslintrc.js
+playwright.config.js
+
+ts/localization/locales.ts
+
+about_preload.js
+copy_window_preload.js
+commitlint.config.js
+password_preload.js
+sass.config.js
+*.worker.config.js
+svgs.webpack.config.js
+
+babel.config.js
+minify.js
+eslint-local-rules.js
+eslint-rules/
+
+.build-cache
+
+# Not too sure why we can't have eslint on those files atm
+ts/webworker/workers/node/util/util.worker.ts
+ts/webworker/workers/node/libsession/libsession.worker.ts
+ts/webworker/workers/node/image_processor/image_processor.worker.ts
+dynamic_assets/
+babel-plugins/**/*.js
