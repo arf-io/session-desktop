@@ -281,8 +281,9 @@ async function main() {
     throw new Error("ours has changed something in Session's folder");
   }
   const mine = settingsIn(better);
-  if (mine.key || !mine.encryptedKey) {
-    throw new Error('our own key is not locked');
+  // it is ended a few seconds after its first start: the lock may not be on the disk yet, so the key has to be there too
+  if (!mine.key) {
+    throw new Error('our own key is locked before its lock has lasted');
   }
   console.log("4. RESCUED: ours shows the message, and Session's folder is as it was");
 
@@ -300,6 +301,28 @@ async function main() {
   await showMessage(id);
   await end();
   console.log('6. ours once more: the message is still there');
+
+  // from the start on that finds the lock of an earlier one, the key is kept only locked. That lock is written late, so it gets time
+  for (let i = 1; ; i++) {
+    start(ours, 'ours');
+    await showMessage(id);
+    await pause(20000);
+    await end();
+    const { key, encryptedKey } = settingsIn(better);
+    console.log(
+      `7. start ${i} after it: ${key ? 'the key is still in clear too' : 'the key is only locked'}`
+    );
+    if (!key && encryptedKey) {
+      break;
+    }
+    if (i === 3) {
+      throw new Error('our own key never comes to be locked');
+    }
+  }
+  start(ours, 'ours');
+  await showMessage(id);
+  await end();
+  console.log('8. ours with its key locked: the message is still there');
 }
 
 await main()

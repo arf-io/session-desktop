@@ -40,6 +40,10 @@ const SEALED_KEY = 'encryptedKey';
  */
 const SEALED_BACKEND = 'encryptedKeyBackend';
 
+/** Windows only: a text without a meaning, sealed, base64. See `hasLockLasted`. */
+const LOCK_PROBE = 'keyLockProbe';
+const PROBE_TEXT = 'nothing secret, only to see whether the lock lasts';
+
 const KEY_BYTES = 32;
 const VALID_KEY = /^[0-9a-f]{64}$/i;
 
@@ -80,6 +84,38 @@ function canSeal({ sealer, platform }: DatabaseKeyDeps) {
   return sealer.isEncryptionAvailable();
 }
 
+/** What each keychain object, and so each process, has sealed itself: that proves nothing. */
+const probesOfThisProcess = new WeakMap<KeySealer, unknown>();
+
+/**
+ * Whether a later start will still be able to unseal what is sealed now. On Windows the lock lies in the
+ * file `Local State`, which Chromium writes some seconds after it has made the lock. A program that ends
+ * before that (a crash, the power, a forced end) takes the lock with it, and a key that was kept only
+ * sealed is lost with every message. So a probe is sealed first. When a later process can open it, the
+ * lock has come to the disk; until then the key stays in clear as well.
+ */
+function hasLockLasted({ config, sealer, platform }: DatabaseKeyDeps): boolean {
+  if (platform !== 'win32') {
+    return true;
+  }
+  const probe = config.get(LOCK_PROBE);
+  if (typeof probe === 'string' && probe && probe !== probesOfThisProcess.get(sealer)) {
+    try {
+      if (sealer.decryptString(Buffer.from(probe, 'base64')) === PROBE_TEXT) {
+        return true;
+      }
+    } catch (e) {
+      console.warn('database key: the lock of the last start is gone, the key stays in clear');
+    }
+  }
+  if (!probe || probe !== probesOfThisProcess.get(sealer)) {
+    const fresh = sealer.encryptString(PROBE_TEXT).toString('base64');
+    probesOfThisProcess.set(sealer, fresh);
+    config.set(LOCK_PROBE, fresh);
+  }
+  return false;
+}
+
 /**
  * Seals `key` and reads it back before it replaces the clear copy, so a keychain that answers but
  * can't return what it was given never costs the key. Returns whether the key is now sealed.
@@ -90,6 +126,9 @@ function sealKey(deps: DatabaseKeyDeps, key: string): boolean {
     return false;
   }
   try {
+    if (!hasLockLasted(deps)) {
+      return false;
+    }
     const sealed = sealer.encryptString(key);
     if (sealer.decryptString(sealed) !== key) {
       console.warn('database key: the keychain did not return the key it sealed, keeping it as is');

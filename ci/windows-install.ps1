@@ -9,7 +9,7 @@ $session = "$env:APPDATA\Session\sql\db.sqlite"
 $better = "$env:APPDATA\session-but-better\sql\db.sqlite"
 function Installed {
   Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-    Where-Object { $_.DisplayName -like 'Session*' }
+    Where-Object { $_.DisplayName -match '^Session(, but Better)? \d' } | Sort-Object UninstallString -Unique
 }
 function Remove($entry) {
   $file = ($entry.UninstallString -split '"')[1]

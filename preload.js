@@ -250,6 +250,8 @@ ipc.on('get-ready-for-shutdown', async () => {
     ipc.send('now-ready-for-shutdown', error && error.stack ? error.stack : error);
   }
 });
+// see ts/mains/tell_page.ts
+ipc.send('page-listens');
 
 // We pull these dependencies in now, from here, because they have Node.js dependencies
 

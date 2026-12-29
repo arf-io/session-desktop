@@ -119,6 +119,72 @@ describe('database key', () => {
     });
   });
 
+  /** There the lock lies in a file that Chromium writes some seconds later. Seen on Windows, 28 December 2026. */
+  describe('on Windows', () => {
+    /** Every process has a lock of its own until one of them has come to the disk. */
+    class WindowsLock extends FakeSealer {
+      public constructor(private readonly lock: string) {
+        super();
+      }
+      encryptString(plainText: string) {
+        return Buffer.from(`${this.lock}:${plainText}`);
+      }
+      decryptString(encrypted: Buffer) {
+        const text = encrypted.toString();
+        if (!text.startsWith(`${this.lock}:`)) {
+          throw new Error('Error while decrypting the ciphertext');
+        }
+        return text.slice(this.lock.length + 1);
+      }
+    }
+    const startWith = (lock: string, databaseExists = true) =>
+      getDatabaseKey(
+        { config, sealer: new WindowsLock(lock), platform: 'win32' },
+        { databaseExists }
+      );
+
+    it('the key is not lost when the program ends before its lock is on the disk', () => {
+      const key = startWith('first', false);
+      expect(startWith('second')).to.equal(key);
+      expect(startWith('third')).to.equal(key);
+      expect(config.values.key).to.equal(key);
+    });
+
+    it('the key is locked as soon as a later start has the same lock', () => {
+      const key = startWith('kept', false);
+      expect(config.values.key).to.equal(key);
+      expect(startWith('kept')).to.equal(key);
+      expect(config.values.key).to.equal(undefined);
+      expect(config.values.encryptedKey).to.be.a('string');
+      expect(startWith('kept')).to.equal(key);
+    });
+
+    it('asking twice in one process proves nothing', () => {
+      const here = { config, sealer: new WindowsLock('first'), platform: 'win32' as const };
+      const key = getDatabaseKey(here, { databaseExists: false });
+      expect(getDatabaseKey(here, { databaseExists: true })).to.equal(key);
+      expect(config.values.key).to.equal(key);
+    });
+
+    it('a new key after an app password is locked at once when the lock has lasted', () => {
+      startWith('kept', false);
+      startWith('kept');
+      const later = { config, sealer: new WindowsLock('kept'), platform: 'win32' as const };
+      const key = createDatabaseKey(later);
+      expect(config.values.key).to.equal(undefined);
+      expect(startWith('kept')).to.equal(key);
+    });
+
+    it('what is stored to try the lock holds nothing of the key', () => {
+      const key = startWith('first', false);
+      const stored = Object.entries(config.values).filter(([name]) => name !== 'key');
+      stored.forEach(([, value]) => {
+        expect(value).to.not.contain(key);
+        expect(Buffer.from(value, 'base64').toString()).to.not.contain(key);
+      });
+    });
+  });
+
   describe('a sealed key', () => {
     beforeEach(() => {
       config.set('encryptedKey', sealedOf(KEY));

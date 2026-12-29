@@ -62,7 +62,7 @@ app.setAppUserModelId(appUserModelId);
 // Keep a global reference of the window object, if you don't, the window will
 //   be closed automatically when the JavaScript object is garbage collected.
 let mainWindow: BrowserWindow | null = null;
-let tellMainPage: ((channel: string) => void) | null = null;
+let tellMainPage: ReturnType<typeof tellWhenItListens> | null = null;
 
 function getMainWindow() {
   return mainWindow;
@@ -1074,8 +1074,11 @@ function setupMenu() {
   Menu.setApplicationMenu(menu);
 }
 
+/** The page did not listen when it was asked to end. Closing the window asks once more, and need not wait again. */
+let wentOnWithoutPage = false;
+
 async function requestShutdown() {
-  if (!mainWindow || !mainWindow.webContents) {
+  if (!mainWindow || !mainWindow.webContents || wentOnWithoutPage) {
     return;
   }
 
@@ -1091,7 +1094,15 @@ async function requestShutdown() {
 
       resolve(undefined);
     });
-    tellMainPage?.('get-ready-for-shutdown');
+    // A page that does not even listen has begun nothing that could be lost.
+    tellMainPage?.('get-ready-for-shutdown', {
+      within: 5 * DURATION.SECONDS,
+      orElse: () => {
+        console.log('requestShutdown: The page does not listen; going on without it.');
+        wentOnWithoutPage = true;
+        resolve(undefined);
+      },
+    });
 
     // We'll wait two minutes, then force the app to go down. This can happen if the page
     //   never comes up, or if there are a whole lot of stacked-up tasks.

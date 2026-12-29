@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # packages.sh [start] : after build.sh. Makes the deb and the AppImage in release/, unpacks the deb, and starts the
 # program in each of them twice (real-start.mjs) and lets each copy an earlier account (copy-offer.mjs), on a system that holds only what the deb names as needed. With "start" the
-# packages that lie there are taken. With OFTEN=20 each is only started, 20 times (start-often.mjs). With ONLY=copy only the copy is tried, with ONLY=share only the shared mode (share.mjs), with ONLY=order only the published programs before and after ours (order.mjs). Pictures, logs and check sums lie in release/ afterwards. Nothing is published.
+# packages that lie there are taken. With OFTEN=20 each is only started, 20 times (start-often.mjs). With ENDS=1 besides, the deb's program is asked to end while it starts, that many times (end-often.mjs). With ONLY=copy only the copy is tried, with ONLY=share only the shared mode (share.mjs), with ONLY=order only the published programs before and after ours (order.mjs). Pictures, logs and check sums lie in release/ afterwards. Nothing is published.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . ci/env.sh
@@ -69,6 +69,7 @@ FONTCONFIG_PATH=$PWD/release/system/etc/fonts DISPLAY=:77 unshare -rmn bash -ec 
   fi
   if [[ $only != *" start "* && $only != *" copy "* && -z ${OFTEN:-} ]]; then exit $rc; fi
   mount --bind release/system/usr /usr
+  if [ -n "${OFTEN:-}" ] && [ -n "${ENDS:-}" ]; then "$1" ci/end-often.mjs release/seen/often "$OFTEN" "$2"; exit; fi
   if [ -n "${OFTEN:-}" ]; then "$1" ci/start-often.mjs release/seen/often "$OFTEN" "$2" "$3"; exit; fi
   if [[ $only = *" start "* ]]; then
     "$1" ci/real-start.mjs "$2" release/seen/deb || rc=1
