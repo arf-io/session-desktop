@@ -7,14 +7,13 @@
 // What became of the official one is told: that is the fault of 1.18.5-better.1, seen with the real programs.
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { blackened } from './blackened.mjs';
-import { ask, digest, pagesAt, pause } from './real-start.mjs';
+import { pagesOf, settingsIn, stateOf, writeMessage } from './order-parts.mjs';
+import { digest, pagesAt, pause } from './real-start.mjs';
 
 const PORT = 9333;
-const MESSAGE = 'Made up, and written before the order was played.';
 const [ours, official, old] = process.argv.slice(2, 5).map(file => path.resolve(file));
 const out = path.resolve(process.argv[5]);
 const session = path.join(process.env.APPDATA, 'Session');
@@ -142,78 +141,8 @@ const end = async () => {
   await pause(2000);
 };
 
-const shown = (what, seconds = 90) =>
-  until(what, seconds, async () => {
-    for (const page of await pagesAt(PORT)) {
-      const expression = `!!document.querySelector('[data-testid="${what}"]:not([disabled])')`;
-      const answer = await ask(page, 'Runtime.evaluate', { expression }).catch(() => null);
-      if (answer?.result?.value) {
-        return page;
-      }
-    }
-    return null;
-  });
-const clickPart = async what =>
-  ask(await shown(what), 'Runtime.evaluate', {
-    expression: `document.querySelector('[data-testid="${what}"]').click()`,
-  });
-
-const settingsIn = folder => {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(folder, 'config.json'), 'utf8'));
-  } catch (e) {
-    return {};
-  }
-};
-const state = () => {
-  const { key, encryptedKey } = settingsIn(session);
-  return `${key ? 'one key in clear' : 'none in clear'}, ${encryptedKey ? 'one locked' : 'none locked'}`;
-};
-
-function writeMessage() {
-  const SQL = createRequire(path.resolve('package.json'))('@signalapp/sqlcipher').default;
-  const db = new SQL(path.join(session, 'sql', 'db.sqlite'));
-  try {
-    db.pragma(`key = "x'${settingsIn(session).key}'"`);
-    const id = JSON.parse(
-      db.prepare("SELECT json FROM items WHERE id = 'number_id'").get().json
-    ).value.split('.')[0];
-    const now = Date.now();
-    const row = {
-      id: '11111111-1111-4111-8111-111111111111',
-      body: MESSAGE,
-      conversationId: id,
-      source: id,
-      type: 'outgoing',
-      sent: 1,
-      sent_at: now,
-      received_at: now,
-      unread: 0,
-    };
-    const all = { ...row, json: JSON.stringify(row) };
-    const names = Object.keys(all);
-    db.prepare(
-      `INSERT INTO messages (${names.join()}) VALUES (${names.map(name => `$${name}`).join()})`
-    ).run(all);
-    return id;
-  } finally {
-    db.close();
-  }
-}
-
-async function showMessage(id, seconds = 90) {
-  const page = await shown('leftpane-section-container', seconds);
-  await pause(2000);
-  const chat = JSON.stringify({ conversationKey: id, messageId: null });
-  await ask(page, 'Runtime.evaluate', {
-    expression: `window.openConversationWithMessages(${chat})`,
-    awaitPromise: true,
-  });
-  await until('the message on the screen', 20, async () => {
-    const expression = `document.body.innerText.includes(${JSON.stringify(MESSAGE)})`;
-    return (await ask(page, 'Runtime.evaluate', { expression })).result?.value;
-  });
-}
+const { showMessage, makeAccount } = pagesOf(PORT, until);
+const state = () => stateOf(session);
 
 async function main() {
   if (process.platform !== 'win32' || !process.env.CI) {
@@ -230,19 +159,9 @@ async function main() {
   }
 
   start(old, 'old');
-  await shown('create-account-button');
-  await pause(1500);
-  await clickPart('create-account-button');
-  const page = await shown('display-name-input');
-  await ask(page, 'Runtime.evaluate', {
-    expression: 'document.querySelector(\'[data-testid="display-name-input"]\').focus()',
-  });
-  await ask(page, 'Input.insertText', { text: 'Made Up' });
-  await pause(500);
-  await clickPart('continue-button');
-  await shown('leftpane-section-container');
+  await makeAccount();
   await end();
-  const id = writeMessage();
+  const id = writeMessage(session);
   console.log(`1. the old edition made an account: ${state()}`);
 
   start(official, 'official');

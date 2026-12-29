@@ -1,0 +1,70 @@
+# The packages for the Mac, one for each kind of processor, and the real programs one after the other on a real Mac. Nobody is
+# logged in at the screen of our own Mac, so it runs on GitHub, from the checkpoint of main. It makes no release and has
+# no right to write. Everybody can read what it prints and keeps: accounts are made up, and keys are blackened.
+name: Mac
+on:
+  push:
+    branches: ['check/**']
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: arm64
+            runner: macos-15
+          - architecture: x64
+            runner: macos-15-intel
+    concurrency:
+      group: mac-${{ matrix.architecture }}
+      cancel-in-progress: true
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0' # the oldest macOS that package.json promises; the packing refuses a newer one
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
+      - run: node ci/submodules.mjs
+      - uses: ./actions/setup
+        with:
+          cache_suffix: mac-${{ matrix.architecture }}
+      - run: pnpm run build
+      - name: Package
+        id: package
+        run: |
+          ci/pack.sh --mac dmg zip --${{ matrix.architecture }}
+          codesign --verify --deep --strict release/mac*/*.app
+          shasum -a 256 release/*.dmg release/*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-${{ matrix.architecture }}
+          path: |
+            release/*.dmg
+            release/*.zip
+      - name: The published programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/real" && cd "$RUNNER_TEMP/real"
+          gh release download v1.19.2 -R session-foundation/session-desktop -p '*mac-${{ matrix.architecture }}-*.zip' -O official.zip
+          gh release download v1.18.5-better.1 -R arf-io/session-desktop -p '*mac-${{ matrix.architecture }}-*.zip' -O old.zip
+          cp "$GITHUB_WORKSPACE"/release/*.zip ours.zip
+          for each in ours official old; do
+            mkdir "$each" && ditto -x -k "$each.zip" "$each"
+            ls -d "$each"/*.app
+          done
+      - name: The real order, with a made-up account and no network
+        run: |
+          real="$RUNNER_TEMP/real"
+          node ci/mac-order.mjs "$real/ours/Session, but Better.app" "$real/official/Session.app" "$real/old/Session.app" release/seen
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: seen-mac-${{ matrix.architecture }}
+          path: release/seen
+          if-no-files-found: ignore
+      - name: The tests, on a Mac
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: pnpm run test

@@ -6,8 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . ci/env.sh
 if [ "${1:-}" != start ]; then
-  rm -rf release
-  pnpm build-release --linux deb AppImage
+  ci/pack.sh --linux deb AppImage
 fi
 rm -rf release/unpacked release/seen release/system release/system.apt release/screen release/screen.apt release/screen.file release/sharing release/sharing.apt release/as-session release/published
 mkdir -p release/unpacked release/seen/deb release/seen/appimage release/seen/copy-deb release/seen/copy-appimage release/seen/often release/seen/share-deb release/seen/share-appimage release/seen/order-deb release/seen/order-appimage
